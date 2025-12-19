@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Jogo pdididy</title>
+<style>
+  :root{
+    --ui-bg: rgba(0,0,0,0.45);
+    --ui-fg: #fff;
+    --accent: #60c2ff;
+  }
+  html,body{height:100%;margin:0;background:#111;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+  /* Game area fits exactly the viewport (mobile single-screen) */
+  #game {
+    position:relative;
+    width:100vw;
+    height:100vh;
+    overflow:hidden;
+    touch-action:none;
+    background:#000;
+  }
+
+  /* Canvas to render game */
+  canvas {
+    display:block;
+    width:100%;
+    height:100%;
+    background:transparent;
+  }
+
+  /* Simple in-game UI */
+  .ui {
+    position:absolute;
+    left:12px;
+    top:12px;
+    color:var(--ui-fg);
+    background:var(--ui-bg);
+    padding:8px 10px;
+    border-radius:8px;
+    font-size:14px;
+    user-select:none;
+    -webkit-user-select:none;
+    display:flex;
+    gap:8px;
+    align-items:center;
+  }
+
+  /* place phase label next to tasks; JS will tweak horizontal position for responsiveness */
+  #phaseLabel {
+    position: absolute;
+    top: 12px;
+    left: auto; /* will be set by JS to sit to the right of the tasks box */
+    transition: left 180ms ease;
+  }
+
+  /* Dialogue box at bottom (slightly reduced to fit) */
+  #dialogue {
+    position:absolute;
+    left:50%;
+    transform:translateX(-50%);
+    bottom:160px;
+    width:calc(100% - 52px);
+    max-width:620px;
+    background:linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0.75));
+    color:var(--ui-fg);
+    padding:10px 12px;
+    border-radius:10px;
+    display:none;
+    font-size:14px;
+    box-shadow:0 6px 14px rgba(0,0,0,0.55);
+  }
+
+  #dialogue .speaker { font-weight:700; margin-bottom:6px; color:var(--accent); }
+  #dialogue .text { white-space:pre-wrap; }
+
+  /* On-screen controls for mobile */
+  .controls {
+    position:absolute;
+    left:auto;
+    right:12px;
+    transform:none;
+    bottom:12px;
+    display:grid;
+    gap:8px;
+    grid-template-columns:repeat(3,48px);
+    grid-template-rows:repeat(2,48px);
+    align-items:center;
+    justify-items:center;
+    pointer-events:auto;
+  }
+  .btn {
+    width:48px;height:48px;border-radius:10px;background:var(--ui-bg);color:var(--ui-fg);
+    display:flex;align-items:center;justify-content:center;font-weight:700;user-select:none;
+    touch-action:none;
+  }
+  .hiddenMobile{display:none;}
+  /* Mobile: hide extra UI, only keep the tasks box visible (dialog made smaller) */
+  @media (max-width:719px){
+    /* Keep mobile UI minimal but show on-screen controls (gamepad) for touch play */
+    /* Make dialogue more apparent: larger, higher contrast and sit above the gamepad */
+    #dialogue {
+      display: block !important;
+      /* place dialogue on the left above the gamepad */
+      left: 12px !important;
+      right: auto !important;
+      transform: none !important;
+      bottom: 180px !important; /* lift higher above the on-screen controls */
+      width: calc(42% - 20px);   /* narrower to fit left side on mobile */
+      max-width: 520px;
+      background: linear-gradient(180deg, rgba(0,0,0,0.72), rgba(0,0,0,0.88));
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 15px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.6);
+      border: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(4px);
+      text-align: left;
+    }
+    #dialogue .speaker { font-size: 14px; }
+    #dialogue .text { font-size: 15px; line-height:1.18; text-align:left; }
+
+    .controls { 
+      display: grid !important;
+      left:auto;
+      right:12px;
+      transform:none;
+      bottom:28px; /* raised a bit higher */
+      grid-template-columns: repeat(3,56px);
+      grid-template-rows: repeat(2,56px);
+      gap:10px;
+      padding:6px;
+      background: rgba(0,0,0,0.22);
+      border-radius:12px;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+    .btn {
+      width:56px;height:56px;border-radius:10px;font-size:16px;
+    }
+    /* ensure tasks remains visible and positioned nicely on mobile */
+    #tasks { left:12px; top:12px; right:auto; }
+    .hiddenMobile{display:none;}
+  }
+  @media (min-width:720px){
+    .controls { display:none; } /* hide on desktop */
+    .hiddenMobile{display:inline;}
+  }
+
+  /* Small hint */
+
+
+
+  /* Fullscreen final overlay that covers the player's view */
+  #fullOverlay {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.92);
+    color: #fff;
+    z-index: 9999;
+    text-align: center;
+    padding: 24px;
+  }
+  #fullOverlay .msg {
+    font-weight: 900;
+    font-size: 26px;
+    letter-spacing: 1px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02));
+    padding: 18px 22px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  @media (max-width:719px){
+    #congrats {
+      left: 12px;
+      transform: none;
+      top: 132px; /* positioned to appear above the dialog/gamepad on mobile */
+      width: calc(46% - 20px);
+      font-size: 14px;
+      padding: 10px 12px;
+    }
+    #fullOverlay .msg {
+      font-size: 18px;
+      padding: 14px 16px;
+    }
+  }
+
+</style>
+</head>
+<body>
+<div id="game" aria-label="area do jogo">
+  <canvas id="canvas"></canvas>
+
+  <!-- Tasks banner shown at top -->
+  <div class="ui" id="tasks" style="flex-direction:column;align-items:flex-start;">
+    <div style="font-weight:800;margin-bottom:4px;">DEVERES</div>
+    <div id="tasksList">• FALE COM O BERNADO</div>
+  </div>
+
+  <div class="ui" id="phaseLabel">Fase: 1</div>
+
+
+
+  <div id="dialogue" role="dialog" aria-live="polite">
+    <div class="speaker" id="dialogSpeaker"></div>
+    <div class="text" id="dialogText"></div>
+  </div>
+
+  <!-- Mobile controls -->
+  <div class="controls" aria-hidden="false">
+    <div class="btn" id="btnLeft">←</div>
+    <div class="btn" id="btnAction">●</div>
+    <div class="btn" id="btnRight">→</div>
+  </div>
+</div>
+
+
+
+<!-- Fullscreen final overlay (hidden until triggered) -->
+<div id="fullOverlay" aria-hidden="true">
+  <div class="msg"></div>
+</div>
+
+<script>
+/*
+  Jogo 2D simples com progresso em fases.
+  Todas as imagens de cenário e personagem são controladas por variáveis no topo.
+  O criador do jogo pode trocar apenas as paths abaixo para substituir assets .png.
+*/
+
+/* =========================
+   ASSETS - troque apenas estes valores (dev)
+   ========================= */
+const ASSETS = {
+  // Backgrounds (PNG). Ex.: 'assets/house.png'
+  phaseBackgrounds: {
+    1: 'house_scene.png', // Fase 1: casa NORMAL - PNG
+    2: 'basement_scene.png' // Fase 2: porão - PNG
+  },
+
+  // Jogador pdididy (can be PNG with transparency)
+  playerSprite: 'pdididy.png',
+
+  // Bernado - PNG realista humano com fundo transparente, posicionado no canto direito da parede do porão
+  bernadoSprite: 'bernado.png'
+};
+/* =========================
+   Fim assets
+   ========================= */
+
+/* Basic configuration */
+const CONFIG = {
+  worldWidth: 1200,            // logical world width (for consistent gameplay across devices)
+  worldHeight: 700,
+  playerSpeed: 210,           // px per second
+  playerSize: 80,
+  bernadoSize: 180,
+  interactionDistance: 80,    // distance to trigger dialogue
+  waterLifetime: 1.2,         // seconds
+  maxWater: 120
+};
+
+/* State */
+let canvas, ctx, lastTime;
+let scale = 1; // viewport -> world scale
+let viewW, viewH;
+let keys = {};
+let touchActionActive = false;
+let gameState = {
+  phase: 1,
+  dialogueActive: false,
+  dialogueShownForBernado: false,
+  waterEnabled: false
+};
+
+/* World entities */
+const player = {
+  x: 120, y: 420,
+  w: CONFIG.playerSize, h: CONFIG.playerSize,
+  vx:0, vy:0,
+  sprite: null
+};
+
+const bernado = {
+  x: 0, y: 0,
+  w: CONFIG.bernadoSize, h: CONFIG.bernadoSize,
+  sprite: null,
+  presentInPhase: 2
+};
+
+let backgrounds = {}; // Image objects
+let particles = []; // water droplets
+
+/* Dialogue system - easy to edit */
+const DIALOGUES = {
+  bernado: [
+    { speaker: 'Bernado diz:', text: 'NAO ME MOLESTE PDIDY EU IMPLORO!' },
+    { speaker: 'Bernado diz:', text: 'affs veyr juro param' }
+  ],
+  pdiddy: [
+    { speaker: 'Pdiddy diz:', text: 'se deixar eu te molestar te dou 30 mil robux' }
+  ],
+  // short Bernado reply after Pdiddy finishes
+  bernado_after_pdiddy: [
+    { speaker: 'Bernado diz:', text: 'É SERIO?😯' }
+  ]
+};
+
+/* Utility: load image */
+function loadImage(src){
+  return new Promise((res,rej)=>{
+    const img = new Image();
+    img.src = src;
+    img.onload = ()=>res(img);
+    img.onerror = ()=>{ console.warn('Falha ao carregar',src); res(null); };
+  });
+}
+
+/* Initialize canvas and resources */
+async function init(){
+  canvas = document.getElementById('canvas');
+  ctx = canvas.getContext('2d', { alpha: false });
+  // enable high-quality image smoothing for crisper sprites
+  try {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  } catch(e){}
+
+  // Load assets (images). These paths can be swapped by the game creator.
+  const bg1 = await loadImage(ASSETS.phaseBackgrounds[1]);
+  const bg2 = await loadImage(ASSETS.phaseBackgrounds[2]);
+  backgrounds[1] = bg1; backgrounds[2] = bg2;
+
+  player.sprite = await loadImage(ASSETS.playerSprite);
+  bernado.sprite = await loadImage(ASSETS.bernadoSprite);
+
+  // Resize and start loop
+  onResize();
+  window.addEventListener('resize', onResize);
+
+  setupInput();
+  placeEntitiesForPhase(1);
+
+  // position phase label initially next to tasks
+  positionPhaseLabel();
+
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+/* Place entities depending on phase */
+function placeEntitiesForPhase(phase){
+  gameState.phase = phase;
+  document.getElementById('phaseLabel').textContent = 'Fase: ' + phase;
+
+  // For phase 1 (house) place player near left
+  if(phase === 1){
+    player.x = 120; player.y = CONFIG.worldHeight - 200;
+    bernado.x = CONFIG.worldWidth - 200; bernado.y = CONFIG.worldHeight - 220;
+  } else if(phase === 2){
+    // Porão: player enters from top-left of basement entrance
+    player.x = 100; player.y = CONFIG.worldHeight - 240;
+    // Bernado stands in right wall corner of basement
+    bernado.x = CONFIG.worldWidth - 180; bernado.y = CONFIG.worldHeight - 240;
+
+    // Start Bernado dialogue immediately upon entering phase 2 if not shown yet
+    if(!gameState.dialogueShownForBernado){
+      // small timeout to ensure DOM/dialog UI is ready and visible after transition
+      setTimeout(()=>{ startDialogue('bernado'); }, 120);
+    }
+  }
+
+  // reset phase-specific states
+  gameState.dialogueActive = false;
+  gameState.waterEnabled = false;
+  // bernado dialogue already shown persists across loads only if marked
+}
+
+/* Input setup */
+function setupInput(){
+  // Keyboard
+  window.addEventListener('keydown', (e)=>{
+    keys[e.key.toLowerCase()] = true;
+    // prevent arrow keys scrolling
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+  });
+  window.addEventListener('keyup', (e)=>{ keys[e.key.toLowerCase()] = false; });
+
+  // Simple pointer action state: single-shot clicks/taps spawn one droplet.
+  let pointerActive = false;
+
+  // Mouse / touch for action (drop water) - single shot on pointerdown
+  const gameDiv = document.getElementById('game');
+  gameDiv.addEventListener('pointerdown', (e)=>{
+    // If dialogue active and clicking, progress dialogue
+    if(gameState.dialogueActive){
+      advanceDialogue();
+      return;
+    }
+    // Single droplet spawn when water is enabled
+    if(gameState.waterEnabled){
+      spawnWater({ x: player.x + player.w/2, y: player.y + player.h/2 }, { tx: e.clientX, ty: e.clientY });
+    }
+    e.preventDefault();
+  });
+  // No continuous spray: pointermove/up/cancel not used for spawning
+  gameDiv.addEventListener('pointermove', (e)=>{ /* no-op */ });
+  window.addEventListener('pointerup', ()=>{ /* no-op */ });
+  window.addEventListener('pointercancel', ()=>{ /* no-op */ });
+
+  // Mobile on-screen buttons
+  const btnLeft = document.getElementById('btnLeft');
+  const btnRight = document.getElementById('btnRight');
+  const btnAction = document.getElementById('btnAction');
+
+  const bindBtn = (el, key) => {
+    el.addEventListener('pointerdown', (e)=>{ keys[key]=true; e.preventDefault(); });
+    el.addEventListener('pointerup', ()=>{ keys[key]=false; });
+    el.addEventListener('pointercancel', ()=>{ keys[key]=false; });
+    el.addEventListener('pointerleave', ()=>{ keys[key]=false; });
+  };
+  // only left/right movement on the on-screen gamepad
+  bindBtn(btnLeft, 'arrowleft');
+  bindBtn(btnRight, 'arrowright');
+
+  // Action button: tap to advance dialogue or spawn a single droplet
+  btnAction.addEventListener('pointerdown', (e)=>{
+    if(gameState.dialogueActive){
+      advanceDialogue();
+      return;
+    }
+    if(gameState.waterEnabled){
+      // spawn from player's center toward screen center when using on-screen action
+      const rect = canvas.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      spawnWater({ x: player.x + player.w/2, y: player.y + player.h/2 }, { tx: centerX, ty: centerY });
+    }
+    e.preventDefault();
+  });
+  btnAction.addEventListener('pointerup', (e)=>{ /* no continuous spray to stop */ });
+  btnAction.addEventListener('pointercancel', (e)=>{ /* no-op */ });
+}
+
+/* Dialogue control */
+let currentDialogue = null;
+let dialogueIndex = 0;
+// remember which dialogue key is active so we can chain responses
+let lastDialogueKey = null;
+function startDialogue(dialogKey){
+  const dlg = DIALOGUES[dialogKey];
+  if(!dlg) return;
+  lastDialogueKey = dialogKey;
+  currentDialogue = dlg;
+  dialogueIndex = 0;
+  gameState.dialogueActive = true;
+  showDialogueLine(currentDialogue[dialogueIndex]);
+}
+
+function showDialogueLine(line){
+  const dialogEl = document.getElementById('dialogue');
+  document.getElementById('dialogSpeaker').textContent = line.speaker;
+  document.getElementById('dialogText').textContent = line.text;
+  dialogEl.style.display = 'block';
+}
+
+function advanceDialogue(){
+  if(!currentDialogue) return;
+  dialogueIndex++;
+  if(dialogueIndex < currentDialogue.length){
+    showDialogueLine(currentDialogue[dialogueIndex]);
+  } else {
+    // End dialogue
+    document.getElementById('dialogue').style.display = 'none';
+    gameState.dialogueActive = false;
+    // capture which dialogue just ended
+    const endedKey = lastDialogueKey;
+    currentDialogue = null;
+    lastDialogueKey = null;
+
+    // Mark that Bernado dialogue was shown (so water mechanic can be enabled now)
+    // Only mark when Bernado's main dialogue finished
+    if (endedKey === 'bernado') {
+      gameState.dialogueShownForBernado = true;
+      gameState.waterEnabled = true;
+
+      // Schedule Pdiddy reply after Bernado's main dialogue (Pdiddy speaks next)
+      setTimeout(() => {
+        if (!gameState.dialogueActive) {
+          startDialogue('pdiddy');
+        }
+      }, 2000);
+    }
+
+    // If Pdiddy just finished, ensure Bernado replies briefly after 2 seconds
+    if (endedKey === 'pdiddy') {
+      // Schedule Bernado's short reply "É SERIO?😯" two seconds after Pdiddy finishes,
+      // but don't interrupt any dialogue that starts in the meantime.
+      setTimeout(() => {
+        if (!gameState.dialogueActive) {
+          startDialogue('bernado_after_pdiddy');
+        }
+      }, 2000);
+    }
+
+    // AFTER the short Bernado reply finishes, run the congratulatory / cutscene / final overlay sequence.
+    if (endedKey === 'bernado_after_pdiddy') {
+      // Immediately show the fullscreen overlay, then start the Bernado cutscene after it finishes.
+      // overlay duration chosen to create a clear full-screen interruption before the cutscene.
+      const overlayDuration = 2500;
+      showFullOverlay(overlayDuration, "VOCE MOLESTOU BERNADO");
+      setTimeout(() => {
+        startBernadoCutscene();
+      }, overlayDuration);
+    }
+
+    // Update tasks banner to next instruction after talking with Bernado
+    const tasksList = document.getElementById('tasksList');
+    if(tasksList){
+      tasksList.textContent = '• MOLESTE O BERNADO CLICANDO NA BOLA DO GAME PAD';
+    }
+
+    // Also show a short temporary hint in the hint UI
+    const hint = document.getElementById('hint');
+    if(hint){
+      hint.textContent = 'Pressione o botão ● para molestar';
+      // revert hint back to water hint after 3.5s
+      setTimeout(()=>{ 
+        if(gameState.waterEnabled) hint.textContent = 'Toque / clique para soltar água';
+      }, 3500);
+    }
+  }
+}
+
+/* Small UI helpers */
+
+
+/* Show a fullscreen overlay message for a duration (used as final screen) */
+function showFullOverlay(duration = 4000, message = 'VOCE MOLESTOU BERNADO'){
+  const el = document.getElementById('fullOverlay');
+  if(!el) return;
+  const msg = el.querySelector('.msg');
+  if(msg) msg.textContent = message;
+  el.style.display = 'flex';
+  el.setAttribute('aria-hidden','false');
+  // optionally trap pointer events by blocking clicks (overlay covers entire viewport)
+  el.addEventListener('pointerdown', stopPointer, { once: true });
+  // hide after duration
+  setTimeout(()=>{
+    el.style.display = 'none';
+    el.setAttribute('aria-hidden','true');
+  }, duration);
+
+  function stopPointer(e){ e.stopPropagation(); e.preventDefault(); }
+}
+
+/* CUTSCENE: Bernado chases and "attacks" the player then forces a return to phase 1 */
+function startBernadoCutscene(){
+  // freeze player input and mark cutscene active
+  gameState.cutsceneActive = true;
+  // show congrats briefly (already shown earlier) then perform transition
+  // Move to phase 1 visually
+  placeEntitiesForPhase(1);
+
+  // Ensure Bernado exists in phase1 space for the chase: place him off-right
+  bernado.x = CONFIG.worldWidth - 240;
+  bernado.y = CONFIG.worldHeight - bernado.h - 60;
+
+  // TELEPORT: place player directly in front of Bernado (facing him) for the dramatic moment
+  // position player slightly to Bernado's left so Pdiddy is essentially "in front"
+  player.x = Math.max(8, bernado.x - player.w - 28);
+  // vertically align roughly center-to-center
+  player.y = bernado.y + (bernado.h - player.h) / 2;
+
+  // lock movement immediately
+  player.vx = 0;
+
+  // show Bernado dialog "CADE MEUS ROBUX?"
+  setTimeout(()=>{
+    startDialogueImmediately({ speaker: 'Bernado diz:', text: 'CADE MEUS ROBUX?' });
+  }, 600);
+
+  // After short pause, Bernado releases liquid frantically aimed at the teleported player
+  setTimeout(()=> {
+    const origin = { x: bernado.x + bernado.w/2, y: bernado.y + bernado.h/2 };
+    const targetCenter = { tx: player.x + player.w/2, ty: player.y + player.h/2 };
+
+    // intensify: repeated bursts over a short duration
+    const burstInterval = 80; // ms between bursts
+    const burstDuration = 700; // total ms of bursts
+    const particlesPerBurst = 30; // number per burst
+    let elapsed = 0;
+    const iv = setInterval(()=>{
+      // on each burst, spawn many particles with jittered aim and stronger speed/size/life
+      for(let b=0;b<particlesPerBurst;b++){
+        // jitter aim to spread widely but generally target player center
+        const jitterTx = targetCenter.tx + (Math.random()-0.5) * 160;
+        const jitterTy = targetCenter.ty + (Math.random()-0.5) * 100;
+        // compute angle toward jittered target
+        const rect = canvas.getBoundingClientRect();
+        const sx = (jitterTx - rect.left) * (canvas.width / rect.width);
+        const sy = (jitterTy - rect.top) * (canvas.height / rect.height);
+        const worldTx = sx / scale;
+        const worldTy = sy / scale;
+        const angle = Math.atan2(worldTy - origin.y, worldTx - origin.x);
+        const speed = 420 + Math.random()*280; // faster, more frantic
+        particles.push({
+          x: origin.x + (Math.random()-0.5)*10,
+          y: origin.y + (Math.random()-0.5)*10,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: Math.max(1.4, CONFIG.waterLifetime * (1.4 + Math.random()*1.0)), // longer life
+          size: 10 + Math.random()*16 // bigger drops
+        });
+        // keep particle cap but allow temporary spike
+        if(particles.length > CONFIG.maxWater * 3) particles.splice(0, particles.length - CONFIG.maxWater * 3);
+      }
+      elapsed += burstInterval;
+      if(elapsed >= burstDuration){
+        clearInterval(iv);
+      }
+    }, burstInterval);
+  }, 1100);
+
+  // After the attack sequence, end cutscene and allow final overlay to show brief "you were molested" message
+  setTimeout(()=>{
+    gameState.cutsceneActive = false;
+    // freeze player again for a short while to keep the dramatic pose
+    player.vx = 0;
+    // show final full overlay message for dramatic effect
+    showFullOverlay(4200, "BERNADO FICOU IRRITADO E TE MOLESTOU");
+  }, 4200);
+}
+
+/* Utility: quickly show a dialogue line immediately bypassing normal dialogue array flow */
+function startDialogueImmediately(line){
+  // hide any existing dialogue box
+  const dialogEl = document.getElementById('dialogue');
+  dialogEl.style.display = 'block';
+  document.getElementById('dialogSpeaker').textContent = line.speaker;
+  document.getElementById('dialogText').textContent = line.text;
+  // mark dialogueActive so other systems respect it
+  gameState.dialogueActive = true;
+  // automatically hide after 1.8s
+  setTimeout(()=>{
+    dialogEl.style.display = 'none';
+    gameState.dialogueActive = false;
+  }, 1800);
+}
+
+/* Water particle spawn: direction towards pointer or random up */
+function spawnWater(origin, pointer){
+  if(particles.length > CONFIG.maxWater) return;
+  let tx = pointer?.tx ?? origin.x;
+  let ty = pointer?.ty ?? origin.y - 100;
+  // transform screen coords to world coords
+  const rect = canvas.getBoundingClientRect();
+  const sx = (tx - rect.left) * (canvas.width / rect.width);
+  const sy = (ty - rect.top) * (canvas.height / rect.height);
+  // map to world coords
+  const worldTx = sx / scale;
+  const worldTy = sy / scale;
+  const angle = Math.atan2(worldTy - origin.y, worldTx - origin.x);
+  const speed = 260 + Math.random()*80;
+  particles.push({
+    x: origin.x,
+    y: origin.y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    life: CONFIG.waterLifetime,
+    size: 6 + Math.random()*6
+  });
+}
+
+/* Main loop */
+function loop(now){
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+/* Update world */
+function update(dt){
+  // Movement input
+  // Only allow horizontal (left/right) movement
+  const left = keys['a'] || keys['arrowleft'] || keys['q'];
+  const right = keys['d'] || keys['arrowright'];
+  let mvx = 0;
+  if(left) mvx = -1;
+  if(right) mvx = 1;
+  player.vx = mvx * CONFIG.playerSpeed;
+  player.vy = 0; // no vertical movement
+  player.x += player.vx * dt;
+  // keep vertical position fixed (ground)
+  // player.y remains unchanged except for bounds clamp below
+
+  // Clamp to world bounds
+  player.x = Math.max(8, Math.min(CONFIG.worldWidth - player.w - 8, player.x));
+  player.y = Math.max(8, Math.min(CONFIG.worldHeight - player.h - 8, player.y));
+
+  // Phase specific interactions
+  if(gameState.phase === 1){
+    // If player reaches right side door area, progress to phase 2
+    // Define an area near right edge as 'door'
+    if(player.x > CONFIG.worldWidth - 180){
+      // Transition to phase 2
+      placeEntitiesForPhase(2);
+    }
+  } else if(gameState.phase === 2){
+    // Check proximity to Bernado to trigger dialogue (only if not shown yet)
+    if(!gameState.dialogueShownForBernado && !gameState.dialogueActive){
+      const px = player.x + player.w/2, py = player.y + player.h/2;
+      const bx = bernado.x + bernado.w/2, by = bernado.y + bernado.h/2;
+      const dist = Math.hypot(px - bx, py - by);
+      if(dist <= CONFIG.interactionDistance){
+        // Start Bernado dialogue
+        startDialogue('bernado');
+      }
+    }
+  }
+
+  // Update particles (water)
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.life -= dt;
+    if(p.life <= 0){
+      particles.splice(i,1);
+      continue;
+    }
+    // simple physics: gravity + drag
+    p.vy += 700 * dt; // gravity
+    p.vx *= 1 - Math.min(dt*3, 0.6);
+    p.vy *= 1 - Math.min(dt*0.05, 0.2);
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    // remove if out of world
+    if(p.x < -100 || p.x > CONFIG.worldWidth + 100 || p.y > CONFIG.worldHeight + 200) particles.splice(i,1);
+  }
+}
+
+/* Rendering */
+function render(){
+  // Clear canvas to black
+  ctx.fillStyle = '#161616';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  ctx.save();
+  // Scale world to canvas
+  ctx.scale(scale, scale);
+
+  // Draw background image for current phase, stretched to world size (keep aspect by cover-like)
+  const bg = backgrounds[gameState.phase];
+  if(bg){
+    // draw centered, maintain aspect, cover
+    const bw = bg.width, bh = bg.height;
+    const ww = CONFIG.worldWidth, wh = CONFIG.worldHeight;
+    const br = bw / bh;
+    const wr = ww / wh;
+    let dw = ww, dh = wh, dx = 0, dy = 0;
+    if(br > wr){
+      // image wider -> fit height
+      dh = wh; dw = (bw * dh / bh); dx = (ww - dw)/2;
+    } else {
+      // image taller -> fit width
+      dw = ww; dh = (bh * dw / bw); dy = (wh - dh)/2;
+    }
+    ctx.drawImage(bg, dx, dy, dw, dh);
+  } else {
+    // fallback plain floor
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(0,0,CONFIG.worldWidth, CONFIG.worldHeight);
+  }
+
+  // Draw player first (so we can optionally render Bernado on top)
+  if(player.sprite){
+    ctx.drawImage(player.sprite, player.x, player.y, player.w, player.h);
+  } else {
+    ctx.fillStyle = '#58f';
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+  }
+
+  // Draw Bernado on top when present:
+  // - normally Bernado is visible in phase 2
+  // - during the cutscene we may want Bernado to appear in front of the player (phase 1 teleport), so draw him on top if cutsceneActive
+  if(((gameState.phase === 2) || gameState.cutsceneActive) && bernado.sprite){
+    ctx.drawImage(bernado.sprite, bernado.x, bernado.y, bernado.w, bernado.h);
+  } else if((gameState.phase === 2) || gameState.cutsceneActive) {
+    // placeholder box
+    ctx.fillStyle = '#8b6';
+    ctx.fillRect(bernado.x, bernado.y, bernado.w, bernado.h);
+  }
+
+  // Draw particles
+  for(const p of particles){
+    const alpha = Math.max(0, Math.min(1, p.life / CONFIG.waterLifetime));
+    // render as white liquid with alpha fade
+    ctx.fillStyle = 'rgba(255,255,255,'+ (0.95*alpha) +')';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (0.7 + 0.6*(1-alpha)), 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Optionally, draw interaction hint near Bernado
+  if(gameState.phase === 2 && !gameState.dialogueShownForBernado && !gameState.dialogueActive){
+    const px = player.x + player.w/2, py = player.y + player.h/2;
+    const bx = bernado.x + bernado.w/2, by = bernado.y + bernado.h/2;
+    const dist = Math.hypot(px - bx, py - by);
+    if(dist <= CONFIG.interactionDistance + 12){
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.font = '16px system-ui';
+      const txt = 'Aproximar para falar';
+      const tw = ctx.measureText(txt).width;
+      ctx.fillRect(bx - tw/2 - 8, by - 42, tw+16, 28);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(txt, bx - tw/2, by - 22);
+    }
+  }
+
+  ctx.restore();
+
+  // If dialogue active, ensure UI dialogue is visible (handled by DOM)
+  // If water enabled, show small hint (change hint text)
+  const hint = document.getElementById('hint');
+  if(hint){
+    if(gameState.waterEnabled){
+      hint.textContent = 'Toque / clique para soltar água';
+    } else {
+      hint.textContent = 'WASD / ←↑↓→ ou botões (mobile)';
+    }
+  }
+}
+
+/* Resize handling: fit canvas to device pixel ratio and viewport while mapping to world logical size */
+function onResize(){
+  const dpr = window.devicePixelRatio || 1;
+  const rectW = window.innerWidth;
+  const rectH = window.innerHeight;
+
+  // Fit world into viewport while preserving world aspect; scale is pixels per world unit
+  const sx = rectW / CONFIG.worldWidth;
+  const sy = rectH / CONFIG.worldHeight;
+  scale = Math.min(sx, sy);
+
+  // compute canvas logical pixel size (use DPR for crisper output)
+  canvas.width = Math.floor(CONFIG.worldWidth * scale * dpr);
+  canvas.height = Math.floor(CONFIG.worldHeight * scale * dpr);
+  canvas.style.width = (CONFIG.worldWidth * scale) + 'px';
+  canvas.style.height = (CONFIG.worldHeight * scale) + 'px';
+
+  // set transform to account for DPR; actual world scaling still applied in render()
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+
+  // ensure image smoothing remains enabled after transform
+  try {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  } catch(e){}
+
+  // adjust view area for pointer mapping
+  viewW = CONFIG.worldWidth * scale;
+  viewH = CONFIG.worldHeight * scale;
+
+  // Increase character sizes slightly on narrow (mobile) viewports for better visibility
+  if(rectW < 720){
+    // scale factors tuned for mobile: ~1.4x for player, ~1.3x for Bernado
+    player.w = CONFIG.playerSize * 1.4;
+    player.h = CONFIG.playerSize * 1.4;
+    bernado.w = CONFIG.bernadoSize * 1.3;
+    bernado.h = CONFIG.bernadoSize * 1.3;
+  } else {
+    // desktop: use default configured sizes
+    player.w = CONFIG.playerSize;
+    player.h = CONFIG.playerSize;
+    bernado.w = CONFIG.bernadoSize;
+    bernado.h = CONFIG.bernadoSize;
+  }
+
+  // reposition phase label relative to tasks after resize
+  positionPhaseLabel();
+}
+
+/* Position the phase label to the right of the tasks UI, keeping it responsive */
+function positionPhaseLabel(){
+  try {
+    const tasks = document.getElementById('tasks');
+    const phase = document.getElementById('phaseLabel');
+    if(!tasks || !phase) return;
+    const r = tasks.getBoundingClientRect();
+    // leave an 8px gap; ensure it doesn't go off-screen on narrow viewports
+    const leftPos = Math.min(window.innerWidth - phase.offsetWidth - 12, r.right + 8);
+    phase.style.left = leftPos + 'px';
+  } catch(e){
+    // fail silently
+  }
+}
+
+/* Start the game */
+init();
+
+/* Developer note visible in console to remind them where to swap images */
+console.log('Assets control: change ASSETS.phaseBackgrounds[1/2], ASSETS.playerSprite and ASSETS.bernadoSprite variables at top of index.html to swap PNGs.');
+</script>
+</body>
+</html>
+
